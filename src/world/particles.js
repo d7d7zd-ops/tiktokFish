@@ -19,14 +19,15 @@ export class Particles {
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       uniforms: { uTime: WATER.uTime, uScale },
       vertexShader: `attribute vec4 aV,aC;uniform float uTime,uScale;varying vec4 vC;
-      void main(){float t=uTime-aV.w,gold=step(aC.a,0.);float life=mix(1.3,2.4,gold);
-        vec3 p=position+aV.xyz*t+vec3(0.,mix(-9.,-1.6,gold)*t*t*.5,0.);
-        float k=1.-t/life;vC=vec4(aC.rgb,gold);
-        if(t<0.||k<0.||(gold<.5&&p.y<${(TANK.water - .1).toFixed(2)}&&t>.1&&abs(p.x)<4.6&&abs(p.z)<2.9))p=vec3(0.,-90.,0.);
+      void main(){float t=uTime-aV.w,gold=step(aC.a,0.),bub=step(10.,aC.a);float life=mix(mix(1.3,2.4,gold),4.,bub);
+        vec3 p=position+aV.xyz*t+vec3(0.,mix(mix(-9.,-1.6,gold),0.,bub)*t*t*.5,0.);p.x+=bub*sin(t*7.+aV.w*40.)*.06;
+        float k=1.-t/life;vC=vec4(aC.rgb,gold+bub*2.);
+        if(t<0.||k<0.||(bub>.5&&p.y>${(TANK.water - .05).toFixed(2)})||(gold<.5&&bub<.5&&p.y<${(TANK.water - .1).toFixed(2)}&&t>.1&&abs(p.x)<4.6&&abs(p.z)<2.9))p=vec3(0.,-90.,0.);
         vec4 v=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*v;
-        gl_PointSize=abs(aC.a)*uScale/-v.z*(.4+.6*k)*mix(1.,.6+.4*sin(t*22.+aV.x*9.),gold);}`,
+        gl_PointSize=(abs(aC.a)-bub*10.)*uScale/-v.z*(.4+.6*k)*mix(1.,.6+.4*sin(t*22.+aV.x*9.),gold);}`,
       fragmentShader: `varying vec4 vC;void main(){vec2 q=gl_PointCoord*2.-1.;float r=dot(q,q);if(r>1.)discard;
-        if(vC.a>.5){float s=exp(-r*5.)+.6*max(0.,1.-abs(q.x*q.y)*30.)*(1.-r);gl_FragColor=vec4(vC.rgb*s*2.2,0.);}
+        if(vC.a>1.5){float e=smoothstep(.45,.95,r)*(1.-smoothstep(.95,1.,r)),h=smoothstep(.22,0.,length(q-vec2(-.35,-.35)));gl_FragColor=vec4(vC.rgb*(e*.75+.06)+h*.8,0.);}
+        else if(vC.a>.5){float s=exp(-r*5.)+.6*max(0.,1.-abs(q.x*q.y)*30.)*(1.-r);gl_FragColor=vec4(vC.rgb*s*2.2,0.);}
         else{float rim=smoothstep(.2,1.,r),h=smoothstep(.16,.0,length(q-vec2(-.3,-.35)));
           gl_FragColor=vec4(vC.rgb*(.16+rim*.34)+h*1.1,.30);}}`,
     });
@@ -47,6 +48,7 @@ export class Particles {
       this.emit(x + Math.cos(a) * .12, TANK.water, z + Math.sin(a) * .12, Math.cos(a) * s, up, Math.sin(a) * s, .75, .95, 1, .05 + Math.random() * .11);
     }
   }
+  bubble(x, y, z, vx = 0, vy = 1.2, size = .12, c = [.6, 1, .97]) { this.emit(x, y, z, vx, vy, 0, c[0], c[1], c[2], 10 + size); }
   drip(p) { this.emit(p.x + (Math.random() - .5) * .25, p.y, p.z, 0, -.4, 0, .75, .95, 1, .05 + Math.random() * .04); }
   sparkle(p, color, n = 40) {
     for (let i = 0; i < n; i++) {

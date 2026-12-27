@@ -19,7 +19,7 @@ class Fish {
     this.size = rnd(...this.sp.size);
     this.k = clamp((this.size - this.sp.size[0]) / (this.sp.size[1] - this.sp.size[0]));
     this.weight = lerp(...this.sp.weight, clamp(this.k * 0.8 + Math.random() * 0.2));
-    this.mode = 'swim'; this.owner = null; this.fade = first ? 1 : 0; this.fadeTo = 1; this.glow = 0;
+    this.mode = 'swim'; this.owner = null; this.settled = false; this.gold = false; this.fade = first ? 1 : 0; this.fadeTo = 1; this.glow = 0;
     this.phase = rnd(0, 6); this.bend = 0; this.pitch = 0; this.roll = 0; this.amp = 0.05;
     this.yaw = Math.random() < 0.5 ? 0 : Math.PI;
     this.wait = first ? rnd(0, 3) : 0;
@@ -31,7 +31,7 @@ class Fish {
     const m = this.size * 0.4;
     this.goal.set(rnd(-B.x + m, B.x - m), rnd(B.y0 + m * .4, B.y1 - m * .3), rnd(B.z0, B.z1));
     // 侧身横穿更好看：多数时候换到对侧
-    if (Math.random() < 0.7) this.goal.x = -Math.sign(this.pos.x || 1) * Math.abs(this.goal.x);
+    if (Math.random() < 0.7) this.goal.x = -Math.sign(this.pos.x || 1) * (B.x - m) * rnd(.4, 1); // 目标偏两侧，避免全挤在中间
     this.cruise = rnd(0.45, 0.95) * (0.8 + this.size * 0.22);
     this.wait = rnd(4, 9);
   }
@@ -43,17 +43,19 @@ class Fish {
 }
 
 export class School {
-  constructor(scene, target) {
+  /** scene 为空时只跑鱼群逻辑（测试用） */
+  constructor(scene) {
     this.fish = []; this.meshes = {};
+    for (const [key, sp] of Object.entries(SPECIES)) for (let i = 0; i < sp.count; i++) this.fish.push(new Fish(key));
+    if (!scene) return;
     for (const [key, sp] of Object.entries(SPECIES)) {
-      const cap = Math.max(sp.count, 1) + 1;
+      const cap = Math.max(sp.count, 1) + (key === 'koi' ? 7 : 1); // 锦鲤多留几个给练习鱼
       const g = fishGeometry(sp), a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4);
       a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aSwim', a);
       const im = new THREE.InstancedMesh(g, fishMaterial(key, sp), cap);
       im.frustumCulled = false; im.castShadow = true; im.count = 0;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       scene.add(im); this.meshes[key] = im;
-      for (let i = 0; i < sp.count; i++) this.fish.push(new Fish(key));
     }
   }
 
@@ -70,6 +72,7 @@ export class School {
       if (f.mode === 'air') { f.phase += dt * 26; f.amp = lerp(f.amp, .09, dt * 6); f.bend *= .9; continue; }
       let speed = f.cruise, turn = 1.6;
       if (f.mode === 'swim') {
+        f.glow *= Math.exp(-dt * 2);
         f.wait -= dt;
         if (f.wait <= 0 || f.pos.distanceToSquared(f.goal) < 0.35) f.pick();
         _v.copy(f.goal).sub(f.pos).normalize();
@@ -83,8 +86,8 @@ export class School {
       } else { // lure / hooked：goal 每帧由 game 给出
         _v.copy(f.goal).sub(f.pos);
         const d = _v.length();
-        speed = f.mode === 'lure' ? 2.6 : 7;
-        turn = f.mode === 'lure' ? 4.5 : 7;
+        speed = { lure: 2.6, king: 3.4 }[f.mode] || 7;
+        turn = { lure: 4.5, king: 2.4 }[f.mode] || 7;
         _v.multiplyScalar(Math.min(speed, d * (f.mode === 'lure' ? 2.2 : 5)) / (d || 1));
       }
       f.vel.lerp(_v, 1 - Math.exp(-dt * (f.mode === 'swim' ? 1.5 : 6)));
@@ -113,13 +116,13 @@ export class School {
   write() {
     for (const k in this.meshes) this.meshes[k].count = 0;
     for (const f of this.fish) {
-      const im = this.meshes[f.key], i = im.count;
-      if (i >= im.instanceMatrix.count) continue;
+      const im = this.meshes[f.key], i = im?.count;
+      if (!im || i >= im.instanceMatrix.count) continue;
       im.count++;
       _q.setFromEuler(_e.set(f.roll, f.yaw, f.pitch));
       _m.compose(f.pos, _q, _s.setScalar(f.size * Math.max(.001, f.fade)));
       im.setMatrixAt(i, _m);
-      im.geometry.attributes.aSwim.setXYZW(i, f.phase, f.amp, f.bend, f.glow);
+      im.geometry.attributes.aSwim.setXYZW(i, f.phase, f.amp, f.bend, f.glow + (f.gold ? 2 : 0));
     }
     for (const k in this.meshes) { const im = this.meshes[k]; im.instanceMatrix.needsUpdate = im.geometry.attributes.aSwim.needsUpdate = true; }
   }

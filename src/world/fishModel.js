@@ -239,7 +239,9 @@ export function fishMaterial(key, sp) {
       transformed.y+=abs(aPart.x)*sin(aSwim.x*.55)*.05*step(.2,abs(aPart.x));
       vEye=aPart.y;vGlow=aSwim.w;`,
     fragPars: 'varying float vEye;varying float vGlow;',
-    frag: `outgoingLight+=diffuseColor.rgb*(1.-vEye)*(.10+vGlow*.8);
+    frag: `float gild=step(1.5,vGlow);float glo=vGlow-gild*2.;
+      if(gild>.5){float lum=dot(outgoingLight,vec3(.35,.5,.15));outgoingLight=vec3(1.,.62,.13)*(lum*1.9+.10)+vec3(1.,.8,.35)*pow(max(0.,normal.y),3.)*.35;} // 金鳞外观
+      outgoingLight+=diffuseColor.rgb*(1.-vEye)*(.10+glo*.8);
       if(vEye>.5)outgoingLight=diffuseColor.rgb*.5+vec3(1.)*pow(max(0.,dot(normal,normalize(vec3(-.35,.6,.75)))),60.)*1.6;`,
     causticGain: .8,
   });

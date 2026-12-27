@@ -9,10 +9,11 @@ import { underwater } from './water.js';
 import { lerp, clamp } from '../core/noise.js';
 
 const N = RULES.maxPlayers, SEG = 18, UP = new THREE.Vector3(0, 1, 0);
+const GOLD = new THREE.Color(2.6, 1.6, .25), STAR = new THREE.Color(5, 3.6, 1.2);
 const NAMES = ['position', 'normal', 'color', 'aTint'];
 
 /** 玩家颜色只染 aTint 标记的部分；aTint.y 是自发光 */
-function tinted(mat, water, vertexPars = '', vertex = '', normal = '') {
+export function tinted(mat, water, vertexPars = '', vertex = '', normal = '') {
   mat.vertexColors = true;
   const base = (s) => {
     s.vertexShader = s.vertexShader
@@ -54,7 +55,7 @@ function rodGeometry() { // 沿 +Y，长度 1（竖向尺寸按平均杆长 5.5 
   return merge(L, NAMES);
 }
 
-function bobberGeometry() {
+export function bobberGeometry() {
   const p = (a) => a.map(([x, y]) => new THREE.Vector2(x, y));
   return merge([
     paint(new THREE.LatheGeometry(p([[.001, .0], [.09, .02], [.155, .1], [.165, .16]]), 18).translate(0, .06, 0), 0xffffff, 1, .28),
@@ -82,13 +83,16 @@ class Rig {
     this.bend = new THREE.Vector3(); this.bv = new THREE.Vector3(); this.pull = new THREE.Vector3();
     this.cast = 0;          // 抛竿角度偏移
     this.tension = 0;       // 0 松弛 .. 1 绷紧
-    this.bobShow = 1; this.taut = 0; this.phase = Math.random() * 9;
+    this.bobShow = 1; this.taut = 0;
+    this.hl = 0;            // 2 主线 1 辅助线 0 普通
+    this.lit = 0; this.pulse = -1; this.warn = 0; this.press = 0; this.star = 0; this.gold = false; this.mini = 1; this.phase = Math.random() * 9;
   }
 }
 
 export class Tackle {
   constructor(scene) {
     this.rigs = this.layout();
+    if (!scene) return; // 无画面模式：只算竿尖位置
     const bend = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
     const rg = rodGeometry(); rg.setAttribute('aBend', bend);
     this.aBend = bend;
@@ -147,16 +151,19 @@ export class Tackle {
       const h = Math.min(dt, 1 / 60), steps = Math.max(1, Math.round(dt / h));
       for (let n = 0; n < steps; n++) { r.bv.addScaledVector(ax.copy(v).sub(r.bend), k * h).multiplyScalar(Math.exp(-c * h)); r.bend.addScaledVector(r.bv, h); }
       qi.copy(q).invert(); ax.copy(r.bend).applyQuaternion(qi);
-      this.aBend.setXYZ(i, ax.x, ax.y / Math.max(L, .1), ax.z);
+      if (this.aBend) this.aBend.setXYZ(i, ax.x, ax.y / Math.max(L, .1), ax.z);
       r.tip.set(0, L, 0).add(ax).applyQuaternion(q).add(r.base);
       r.label.copy(r.rest).lerp(r.tip, r.showTo ? .3 : 1); // 名牌只跟随一小部分弯曲，避免互相重叠
+      if (!this.rods) continue;
       m.compose(r.base, q, s.set(1, Math.max(L, .0001), 1)); if (!vis) m.makeScale(0, 0, 0);
       this.rods.setMatrixAt(i, m);
 
-      const bs = vis ? 1.15 * r.bobShow : 0, tilt = Math.sin(time * 1.7 + r.phase) * .12;
+      const bs = vis ? 1.15 * r.bobShow * r.mini : 0, tilt = Math.sin(time * 1.7 + r.phase) * .12;
       m.makeRotationZ(tilt).scale(s.setScalar(bs)).setPosition(r.bob.x, r.bob.y - .18, r.bob.z); this.bobs.setMatrixAt(i, m);
-      m.makeRotationY(time * .5 + r.phase).scale(s.setScalar(vis ? 1.25 : 0)).setPosition(r.hook); this.hooks.setMatrixAt(i, m);
-      for (const im of [this.rods, this.bobs, this.hooks]) im.setColorAt(i, r.color);
+      m.makeRotationY(time * .5 + r.phase).scale(s.setScalar(vis ? 1.25 * r.mini * (r.star ? 1.35 : 1) : 0)).setPosition(r.hook); this.hooks.setMatrixAt(i, m);
+      this.rods.setColorAt(i, r.color);
+      this.bobs.setColorAt(i, r.gold ? GOLD : r.color);
+      this.hooks.setColorAt(i, r.star ? STAR : r.color);
 
       // 鱼线：竿尖→浮漂（松弛时下垂）→鱼钩；绷紧时竿尖直连鱼嘴
       const P = this.linePos, C = this.lineCol, A = 12;
@@ -164,15 +171,20 @@ export class Tackle {
       const end = r.taut ? r.hook : r.bob, sag = (1 - clamp(r.tension * 1.5)) * .55, topY = r.taut ? 0 : .5;
       for (let j = 1; j <= SEG; j++) {
         let x, y, z;
-        if (j <= A) { const t = j / A, b = Math.sin(t * Math.PI) * sag; x = lerp(r.tip.x, end.x, t) + b * .25; y = lerp(r.tip.y, end.y + topY, t) - b; z = lerp(r.tip.z, end.z, t); if (r.taut) x += Math.sin(t * 9 + time * 60) * .012 * Math.sin(t * Math.PI); }
+        if (j <= A) { const t = j / A, b = Math.sin(t * Math.PI) * sag; x = lerp(r.tip.x, end.x, t) + b * .25; y = lerp(r.tip.y, end.y + topY, t) - b; z = lerp(r.tip.z, end.z, t); y += r.press * Math.sin(t * Math.PI) * .7; if (r.taut) x += Math.sin(t * 9 + time * 60) * .012 * Math.sin(t * Math.PI); }
         else { const t = (j - A) / (SEG - A); x = lerp(end.x, r.hook.x, t); y = lerp(end.y, r.hook.y + .1, t); z = lerp(end.z, r.hook.z, t); }
         if (!vis) x = y = z = px = py = pz = -50;
         P[o] = px; P[o + 1] = py; P[o + 2] = pz; P[o + 3] = x; P[o + 4] = y; P[o + 5] = z;
-        const w = y < TANK.water ? .5 : 1;
-        for (let e = 0; e < 6; e += 3) { C[o + e] = (.45 + r.color.r * .5) * w; C[o + e + 1] = (.45 + r.color.g * .5) * w; C[o + e + 2] = (.45 + r.color.b * .5) * w; }
+        // 平时压暗，咬钩时一段光沿线跑；高张力转警示色
+        const base = (y < TANK.water ? .55 : 1) * (r.lit ? 3 : [.34, .75, 1.25][r.hl]);
+        for (let e = 0; e < 6; e += 3) {
+          const u = (j - 1 + (e ? 1 : 0)) / SEG, g = r.pulse < 0 ? 0 : 5 * Math.exp(-Math.pow((u - r.pulse) / .09, 2));
+          C[o + e] = lerp(.4 + r.color.r * .6, 1.6, r.warn) * (base + g); C[o + e + 1] = lerp(.4 + r.color.g * .6, .28, r.warn) * (base + g); C[o + e + 2] = lerp(.4 + r.color.b * .6, .12, r.warn) * (base + g);
+        }
         o += 6; px = x; py = y; pz = z;
       }
     }
+    if (!this.rods) return;
     this.aBend.needsUpdate = true;
     for (const im of [this.rods, this.bobs, this.hooks]) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; }
     const ib = this.lineGeo.attributes.instanceStart.data, ic = this.lineGeo.attributes.instanceColorStart.data;

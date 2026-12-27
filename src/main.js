@@ -7,6 +7,7 @@ import { buildTank } from './world/tank.js';
 import { School } from './world/school.js';
 import { Tackle } from './world/tackle.js';
 import { Particles } from './world/particles.js';
+import { Effects } from './world/effects.js';
 import { Game } from './game/game.js';
 import { Hud } from './ui/hud.js';
 import { buildPanel } from './ui/panel.js';
@@ -26,14 +27,14 @@ async function boot() {
   buildEnvironment(stage, water); await step(.35);
   buildTank(scene, water); await step(.55);
   const school = new School(scene); await step(.85);
-  const tackle = new Tackle(scene), particles = new Particles(scene, stage), audio = new Audio();
+  const tackle = new Tackle(scene), particles = new Particles(scene, stage), fx = new Effects(scene, particles, water), audio = new Audio();
   audio.force = OPT.obs;
   const hud = new Hud($('#hud'), stage);
-  const game = new Game({ school, tackle, water, particles, stage, hud, audio });
+  const game = new Game({ school, tackle, water, particles, stage, hud, audio, fx });
   const bots = new Bots(game), info = { live: false };
 
   const update = (dt) => {
-    bots.update(dt); game.update(dt); school.update(dt); tackle.update(dt, game.time); water.update(dt); particles.update();
+    bots.update(dt); game.update(dt); school.update(dt); tackle.update(dt, game.time); fx.update(dt, game); water.update(dt); particles.update();
     stage.update(dt); hud.update(dt, game);
   };
   const render = () => { water.bake(); stage.render(); };
